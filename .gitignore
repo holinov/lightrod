@@ -1,0 +1,5 @@
+.pio
+.vscode
+.idea
+firmware_backups/
+*.bin
