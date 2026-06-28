@@ -102,18 +102,20 @@ void saveToEeprom() {
 }
 
 void setup() {
+    // Blank the strip ASAP to minimize the boot-ROM glitch that the ESP8266
+    // prints on GPIO2 (UART1 TX) and the WS2805 misreads as a white flash.
+    strip.Begin();
+    strip.ClearTo(RgbwwColor(0, 0, 0, 0, 0));
+    strip.Show();
+    while (!strip.CanShow())
+        yield();
+
     Serial.begin(115200);
 
-
-    pinMode(LED_PIN, OUTPUT);
-
-    strip.Begin();
-    // WS2805 keeps W1/W2 latched until a full 40-bit frame + RESET; send twice after boot
-    delay(10);
-    updateLEDs();
-    
     loadFromEeprom();
 
+    // WS2805 keeps W1/W2 latched until a full 40-bit frame + RESET; send twice after boot
+    updateLEDs();
     delay(10);
     updateLEDs();
 
