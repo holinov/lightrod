@@ -17,8 +17,12 @@
 #define ENC_SW    13  // D7
 
 #define NUM_CH 5
+// Pseudo-channel ON/OFF (master power) is appended after the real channels.
+// It is not stored in EEPROM and defaults to ON.
+#define POWER_IDX  NUM_CH
+#define MENU_COUNT (NUM_CH + 1)
 #define CH_PER_PAGE 3
-#define NUM_PAGES ((NUM_CH + CH_PER_PAGE - 1) / CH_PER_PAGE)
+#define NUM_PAGES ((MENU_COUNT + CH_PER_PAGE - 1) / CH_PER_PAGE)
 
 #define EEPROM_SIZE     16
 #define EEPROM_MAGIC    0xA5
@@ -27,6 +31,7 @@
 
 const char* CH_NAMES[NUM_CH] = {"R ", "G ", "B ", "W-", "W+"};
 uint8_t chVal[NUM_CH] = {0};
+bool powerOn = true;
 int activeCh = 0;
 bool dirty = false;
 
@@ -47,22 +52,29 @@ void updateDisplay() {
 
     for (int row = 0; row < CH_PER_PAGE; row++) {
         int i = first + row;
-        if (i >= NUM_CH)
+        if (i >= MENU_COUNT)
             break;
 
         uint8_t y = 9 + row * 11;  // baselines: 9, 20, 31
 
         display.drawStr(0, y, i == activeCh ? ">" : " ");
-        display.drawStr(7, y, CH_NAMES[i]);
 
-        display.drawFrame(20, y - 6, 78, 7);
-        uint8_t fillW = (uint8_t)((chVal[i] / 255.0f) * 76);
-        if (fillW > 0)
-            display.drawBox(21, y - 5, fillW, 5);
-
-        char buf[4];
-        snprintf(buf, sizeof(buf), "%3d", chVal[i]);
-        display.drawStr(101, y, buf);
+        if (i == POWER_IDX) {
+            display.drawStr(7, y, "ON");
+            display.drawFrame(20, y - 6, 78, 7);
+            if (powerOn)
+                display.drawBox(21, y - 5, 76, 5);
+            display.drawStr(101, y, powerOn ? " ON" : "OFF");
+        } else {
+            display.drawStr(7, y, CH_NAMES[i]);
+            display.drawFrame(20, y - 6, 78, 7);
+            uint8_t fillW = (uint8_t)((chVal[i] / 255.0f) * 76);
+            if (fillW > 0)
+                display.drawBox(21, y - 5, fillW, 5);
+            char buf[4];
+            snprintf(buf, sizeof(buf), "%3d", chVal[i]);
+            display.drawStr(101, y, buf);
+        }
     }
 
     // page indicator: filled/empty dots along the right edge
@@ -78,7 +90,9 @@ void updateDisplay() {
 }
 
 void updateLEDs() {
-    RgbwwColor color(chVal[0], chVal[1], chVal[2], chVal[3], chVal[4]);
+    RgbwwColor color = powerOn
+        ? RgbwwColor(chVal[0], chVal[1], chVal[2], chVal[3], chVal[4])
+        : RgbwwColor(0, 0, 0, 0, 0);
     strip.ClearTo(color);
     strip.Show();
     while (!strip.CanShow())
@@ -131,9 +145,14 @@ void loop() {
     long delta = (pos - lastPos) / 4;  // 4 quadrature counts per detent
     if (delta != 0) {
         lastPos += delta * 4;
-        int newVal = (int)chVal[activeCh] + (int)delta * 6;
-        chVal[activeCh] = (uint8_t)constrain(newVal, 0, 255);
-        dirty = true;
+        if (activeCh == POWER_IDX) {
+            // positive rotation -> ON, negative -> OFF (not persisted)
+            powerOn = (delta > 0);
+        } else {
+            int newVal = (int)chVal[activeCh] + (int)delta * 6;
+            chVal[activeCh] = (uint8_t)constrain(newVal, 0, 255);
+            dirty = true;
+        }
         updateDisplay();
         updateLEDs();
     }
@@ -144,7 +163,7 @@ void loop() {
         else if (millis() - swLowSince > 50) {
             if (dirty)
                 saveToEeprom();
-            activeCh = (activeCh + 1) % NUM_CH;
+            activeCh = (activeCh + 1) % MENU_COUNT;
             swLowSince = 0;
             updateDisplay();
             updateLEDs();
