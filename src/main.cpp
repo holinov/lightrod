@@ -3,19 +3,22 @@
 #include <EEPROM.h>
 #include <U8g2lib.h>
 #include <NeoPixelBus.h>
-#include <ESP32Encoder.h>
+#include <Encoder.h>
 
-#define OLED_SDA 21
-#define OLED_SCL 22
+#define OLED_SDA 4   // D2
+#define OLED_SCL 5   // D1
 
-#define LED_PIN    5
+// WS2805 data is fixed to GPIO2 (D4) by the ESP8266 UART1 method
+#define LED_PIN    2
 #define LED_COUNT 60
 
-#define ENC_CLK   13
-#define ENC_DT    27
-#define ENC_SW    14
+#define ENC_CLK   14  // D5
+#define ENC_DT    12  // D6
+#define ENC_SW    13  // D7
 
 #define NUM_CH 5
+#define CH_PER_PAGE 3
+#define NUM_PAGES ((NUM_CH + CH_PER_PAGE - 1) / CH_PER_PAGE)
 
 #define EEPROM_SIZE     16
 #define EEPROM_MAGIC    0xA5
@@ -27,31 +30,48 @@ uint8_t chVal[NUM_CH] = {0};
 int activeCh = 0;
 bool dirty = false;
 
-U8G2_SSD1306_128X64_NONAME_F_HW_I2C display(U8G2_R0, U8X8_PIN_NONE, OLED_SCL, OLED_SDA);
+U8G2_SSD1306_128X32_UNIVISION_F_HW_I2C display(U8G2_R0, U8X8_PIN_NONE, OLED_SCL, OLED_SDA);
 
-// WS2805: 5-channel (R,G,B,W1,W2), 40-bit per pixel, 800Kbps NRZ
-NeoPixelBus<NeoRgbwwFeature, NeoEsp32Rmt0Ws2805Method> strip(LED_COUNT, LED_PIN);
+// WS2805: 5-channel (R,G,B,W1,W2), 40-bit per pixel, 800Kbps NRZ.
+// ESP8266 UART1 method drives the fixed GPIO2 (D4) pin.
+NeoPixelBus<NeoRgbwwFeature, NeoEsp8266Uart1Ws2805Method> strip(LED_COUNT, LED_PIN);
 
-ESP32Encoder encoder;
+Encoder encoder(ENC_CLK, ENC_DT);
 
 void updateDisplay() {
     display.clearBuffer();
     display.setFont(u8g2_font_5x7_tr);
 
-    for (int i = 0; i < NUM_CH; i++) {
-        uint8_t y = 10 + i * 11;
+    int page = activeCh / CH_PER_PAGE;
+    int first = page * CH_PER_PAGE;
+
+    for (int row = 0; row < CH_PER_PAGE; row++) {
+        int i = first + row;
+        if (i >= NUM_CH)
+            break;
+
+        uint8_t y = 9 + row * 11;  // baselines: 9, 20, 31
 
         display.drawStr(0, y, i == activeCh ? ">" : " ");
-        display.drawStr(8, y, CH_NAMES[i]);
+        display.drawStr(7, y, CH_NAMES[i]);
 
-        display.drawFrame(22, y - 6, 82, 7);
-        uint8_t fillW = (uint8_t)((chVal[i] / 255.0f) * 80);
+        display.drawFrame(20, y - 6, 78, 7);
+        uint8_t fillW = (uint8_t)((chVal[i] / 255.0f) * 76);
         if (fillW > 0)
-            display.drawBox(23, y - 5, fillW, 5);
+            display.drawBox(21, y - 5, fillW, 5);
 
         char buf[4];
         snprintf(buf, sizeof(buf), "%3d", chVal[i]);
-        display.drawStr(107, y, buf);
+        display.drawStr(101, y, buf);
+    }
+
+    // page indicator: filled/empty dots along the right edge
+    for (int p = 0; p < NUM_PAGES; p++) {
+        uint8_t cy = 4 + p * 7;
+        if (p == page)
+            display.drawDisc(125, cy, 2);
+        else
+            display.drawCircle(125, cy, 2);
     }
 
     display.sendBuffer();
@@ -84,7 +104,6 @@ void saveToEeprom() {
 void setup() {
     Serial.begin(115200);
 
-    loadFromEeprom();
 
     pinMode(LED_PIN, OUTPUT);
 
@@ -92,26 +111,25 @@ void setup() {
     // WS2805 keeps W1/W2 latched until a full 40-bit frame + RESET; send twice after boot
     delay(10);
     updateLEDs();
+    
+    loadFromEeprom();
+
     delay(10);
     updateLEDs();
 
     display.begin();
     updateDisplay();
 
-    ESP32Encoder::useInternalWeakPullResistors = puType::up;
-    encoder.attachHalfQuad(ENC_CLK, ENC_DT);
-    encoder.setCount(0);
-
     pinMode(ENC_SW, INPUT_PULLUP);
 }
 
 void loop() {
     static long lastPos = 0;
-    long pos = encoder.getCount();
-    long delta = pos - lastPos;
+    long pos = encoder.read();
+    long delta = (pos - lastPos) / 4;  // 4 quadrature counts per detent
     if (delta != 0) {
-        lastPos = pos;
-        int newVal = (int)chVal[activeCh] + (int)delta*3;
+        lastPos += delta * 4;
+        int newVal = (int)chVal[activeCh] + (int)delta * 6;
         chVal[activeCh] = (uint8_t)constrain(newVal, 0, 255);
         dirty = true;
         updateDisplay();

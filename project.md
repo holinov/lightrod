@@ -1,24 +1,28 @@
 Led strip controller project
 
 Components:
-MCU: ESP32-D0WD-V3 rev3.1 (Dual Core, 240MHz, WiFi, BT)
-DISPLAY: Oled I2C SSD1306 128x64
+MCU: ESP-12F (ESP8266, 80/160MHz, WiFi)
+DISPLAY: Oled I2C SSD1306 128x32
 LED: WS2805 (addres led, dual white)
 COLTROLLER: Encoder
 
-Pinout (ESP32 DevKit):
-| Component | Signal | GPIO |
-|-------------|--------|------|
-| OLED I2C | SDA | 21 |
-| OLED I2C | SCL | 22 |
-| WS2805 | DATA | 5 |
-| Encoder | CLK | 13 |
-| Encoder | DT | 27 |
-| Encoder | SW | 14 |
+Pinout (ESP-12F / ESP8266):
+| Component | Signal | GPIO | NodeMCU |
+|-------------|--------|------|---------|
+| OLED I2C | SDA | 4 | D2 |
+| OLED I2C | SCL | 5 | D1 |
+| WS2805 | DATA | 2 | D4 |
+| Encoder | CLK | 14 | D5 |
+| Encoder | DT | 12 | D6 |
+| Encoder | SW | 13 | D7 |
+
+Примечание: WS2805 DATA жёстко привязан к GPIO2 (D4) методом ESP8266 UART1.
 
 Working logic:
 Система управлеят светодиодной лентой WS2805
 Есть 5 каналов управления RGB и два БЕЛЫХ
 При нажатии на енкодер происходит переклчюения между управляющими каналами
 При повороте энкодера меняется значение управляющего канала от 0 до 255
-На экран выводится текущее установленное значение всех 5и каналов
+Дисплей 128x32 не вмещает все каналы сразу: меню постраничное (3 канала на страницу).
+Активный канал определяет текущую страницу, переключение страниц происходит автоматически.
+Справа отображается индикатор страниц (точки).
